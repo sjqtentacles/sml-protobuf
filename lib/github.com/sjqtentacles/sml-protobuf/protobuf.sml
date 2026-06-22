@@ -11,46 +11,15 @@ struct
     | LenDelim of string
     | Fixed32  of Word32.word
 
-  (* 2^64, used to map negative varints to their unsigned two's-complement
-     representation, matching protoc's treatment of negative int32/int64. *)
-  val twoPow64 : LargeInt.int = 18446744073709551616
-
-  fun encodeVarint n =
-    let
-      val n = if n < 0 then n + twoPow64 else n
-      fun loop n acc =
-        let
-          val low  = LargeInt.toInt (n mod 128)
-          val rest = n div 128
-        in
-          if rest = 0 then List.rev (Char.chr low :: acc)
-          else loop rest (Char.chr (low + 128) :: acc)
-        end
-    in
-      String.implode (loop n [])
-    end
-
-  fun decodeVarint s =
-    let
-      val n = String.size s
-      fun loop i mult acc =
-        if i >= n then NONE
-        else
-          let
-            val b    = Char.ord (String.sub (s, i))
-            val acc' = acc + LargeInt.fromInt (b mod 128) * mult
-          in
-            if b < 128 then SOME (acc', i + 1)
-            else loop (i + 1) (mult * 128) acc'
-          end
-    in
-      if n = 0 then NONE else loop 0 1 0
-    end
-
-  fun zigzagEncode (n : LargeInt.int) : LargeInt.int =
-    if n >= 0 then n * 2 else (~n) * 2 - 1
-  fun zigzagDecode (u : LargeInt.int) : LargeInt.int =
-    if u mod 2 = 0 then u div 2 else ~((u + 1) div 2)
+  (* Varint/zigzag codecs are provided by the vendored sml-varint (see
+     sources.mlb). Varint.encodeVarint/decodeVarint are byte-identical to the
+     LEB128 forms protobuf needs for wire type 0, and Varint.zigzag* is the same
+     sint mapping; we re-export them here so the public PROTOBUF surface and the
+     internal encoder/decoder share a single implementation. *)
+  val encodeVarint = Varint.encodeVarint
+  val decodeVarint = Varint.decodeVarint
+  val zigzagEncode = Varint.zigzagEncode
+  val zigzagDecode = Varint.zigzagDecode
 
   (* --- little-endian fixed-width helpers --- *)
 

@@ -1,6 +1,12 @@
-(* Source files for the sml-protobuf library, in dependency order. *)
+(* Source files for the sml-protobuf library, in dependency order.
+
+   The varint/zigzag codecs are vendored from sml-varint (verified byte-
+   identical via `diff -rq`); protobuf.sml delegates to Varint rather than
+   duplicating the LEB128 implementation. *)
 
 $(SML_LIB)/basis/basis.mlb
+
+../sml-varint/sources.mlb
 
 protobuf.sig
 protobuf.sml
