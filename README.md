@@ -113,14 +113,14 @@ examples/
   demo.sml         encode/print-hex/decode round-trip
 test/
   harness.sml  shared assertion harness
-  test.sml     golden-vector and limit suite (74 checks)
+  test.sml     golden-vector and limit suite (80 checks)
   entry.sml / main.sml
 tools/polybuild  Poly/ML build wrapper
 ```
 
 ## Tests
 
-74 deterministic checks covering the protobuf encoding-guide golden vectors:
+80 deterministic checks covering the protobuf encoding-guide golden vectors:
 varint (`1`, `300`, `0`, `150`), ZigZag (`0,-1,1,-2,2` plus a large +/- round
 trip), tag+varint (`field #1 = 150` -> `08 96 01`), length-delimited
 (`field #2 = "testing"` -> `12 07 "testing"`), little-endian fixed32/fixed64,

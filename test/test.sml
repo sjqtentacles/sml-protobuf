@@ -169,6 +169,20 @@ struct
       val () = checkRaises "decode zero padding after a valid field"
                  (fn () => decode (bytes [0x08, 0x01, 0x00, 0x00]))
 
+      val () = section "oversized lengths"
+      fun malformed name l =
+        check name ((ignore (decode (bytes l)); false)
+                    handle e => General.exnName e = "Malformed")
+      val () = malformed "length one past the end" [0x0A, 0x02, 0x41]
+      val () = malformed "length 2^31-1" [0x0A, 0xFF, 0xFF, 0xFF, 0xFF, 0x07]
+      val () = malformed "length 2^32-1" [0x0A, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F]
+      val () = malformed "length 2^62-1"
+                 [0x0A, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x3F]
+      val () = malformed "length 2^64-1"
+                 [0x0A, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01]
+      val () = holds "length up to the end"
+                 (fn () => decode (bytes [0x0A, 0x02, 0x41, 0x42]) = [(1, LenDelim "AB")])
+
       val () = section "long messages"
       val many = List.tabulate (20000, fn i => (1 + i mod 20, Varint (LargeInt.fromInt i)))
       val () = check "20000 fields roundtrip" (decode (encode many) = many)
