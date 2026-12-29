@@ -50,6 +50,11 @@ structure Protobuf : sig
 end
 ```
 
+`encode` and `encodeVarint` raise `Domain` on a field number outside
+1 .. 536870911 or a varint outside -2^63 .. 2^64-1. `decode` raises on such field
+numbers, on varints that do not fit in 64 bits, and on truncated input;
+`decodeVarint` returns `NONE` for a truncated or oversized varint.
+
 ### Example
 
 ```sml
@@ -108,18 +113,19 @@ examples/
   demo.sml         encode/print-hex/decode round-trip
 test/
   harness.sml  shared assertion harness
-  test.sml     golden-vector suite (49 checks)
+  test.sml     golden-vector and limit suite (74 checks)
   entry.sml / main.sml
 tools/polybuild  Poly/ML build wrapper
 ```
 
 ## Tests
 
-49 deterministic checks covering the protobuf encoding-guide golden vectors:
+74 deterministic checks covering the protobuf encoding-guide golden vectors:
 varint (`1`, `300`, `0`, `150`), ZigZag (`0,-1,1,-2,2` plus a large +/- round
 trip), tag+varint (`field #1 = 150` -> `08 96 01`), length-delimited
 (`field #2 = "testing"` -> `12 07 "testing"`), little-endian fixed32/fixed64,
-multi-byte tags, and full message `encode`/`decode` round trips. Run
+multi-byte tags, full message `encode`/`decode` round trips, and the 64-bit varint
+and field-number limits. Run
 `make all-tests` to verify identical output under both compilers.
 
 ## License

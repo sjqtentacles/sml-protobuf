@@ -12,12 +12,41 @@ struct
     | Fixed32  of Word32.word
 
   (* Varint/zigzag codecs are provided by the vendored sml-varint (see
-     sources.mlb). Varint.encodeVarint/decodeVarint are byte-identical to the
-     LEB128 forms protobuf needs for wire type 0, and Varint.zigzag* is the same
-     sint mapping; we re-export them here so the public PROTOBUF surface and the
-     internal encoder/decoder share a single implementation. *)
-  val encodeVarint = Varint.encodeVarint
-  val decodeVarint = Varint.decodeVarint
+     sources.mlb). Varint.encodeVarint is byte-identical to the LEB128 form
+     protobuf needs for wire type 0, and Varint.zigzag* is the same sint
+     mapping. sml-varint works on integers of any size, so the 64-bit limits
+     of the protobuf wire format are enforced here. *)
+  val minInt64  : LargeInt.int = ~9223372036854775808
+  val maxUInt64 : LargeInt.int = 18446744073709551615
+
+  fun encodeVarint n =
+    if n < minInt64 orelse n > maxUInt64 then raise Domain
+    else Varint.encodeVarint n
+
+  (* Read the varint that starts at index `i` of `s`, in place: SOME (value,
+     index after it), or NONE if it is truncated or does not fit in 64 bits
+     (more than 10 bytes, or a 10th byte above 1). *)
+  fun readVarint (s, i) =
+    let
+      val n = String.size s
+      fun loop (j, mult : LargeInt.int, acc : LargeInt.int) =
+        if j >= n then NONE
+        else
+          let
+            val b    = Char.ord (String.sub (s, j))
+            val acc' = acc + LargeInt.fromInt (b mod 128) * mult
+          in
+            if j - i = 9 andalso b > 1 then NONE
+            else if b < 128 then SOME (acc', j + 1)
+            else loop (j + 1, mult * 128, acc')
+          end
+    in
+      loop (i, 1, 0)
+    end
+
+  (* Starting at index 0, the index after the varint is the bytes consumed. *)
+  fun decodeVarint s = readVarint (s, 0)
+
   val zigzagEncode = Varint.zigzagEncode
   val zigzagDecode = Varint.zigzagDecode
 
@@ -55,6 +84,10 @@ struct
       acc 0
     end
 
+  (* Field numbers are 1 .. 2^29-1, so a tag (number * 8 + wire type) can need
+     32 bits: tags are built and split in LargeInt, not default int. *)
+  val maxFieldNumber = 536870911
+
   (* --- encoding --- *)
 
   fun wireType (Varint _)   = 0
@@ -64,7 +97,8 @@ struct
 
   fun encodeField (fnum, v) =
     let
-      val tag = encodeVarint (LargeInt.fromInt (fnum * 8 + wireType v))
+      val () = if fnum < 1 orelse fnum > maxFieldNumber then raise Domain else ()
+      val tag = encodeVarint (LargeInt.fromInt fnum * 8 + LargeInt.fromInt (wireType v))
       val body =
         case v of
             Varint n   => encodeVarint n
@@ -85,9 +119,9 @@ struct
     let
       val n = String.size s
       fun readVarintAt i =
-        case decodeVarint (String.substring (s, i, n - i)) of
-            SOME (v, used) => (v, i + used)
-          | NONE => raise Malformed "truncated varint"
+        case readVarint (s, i) of
+            SOME r => r
+          | NONE => raise Malformed "truncated or oversized varint"
       fun need (i, k) =
         if i + k > n then raise Malformed "truncated field" else ()
       fun loop i acc =
@@ -95,9 +129,11 @@ struct
         else
           let
             val (tag, i1) = readVarintAt i
-            val tagI = LargeInt.toInt tag
-            val fnum = tagI div 8
-            val wt   = tagI mod 8
+            val num = tag div 8
+            val () = if num < 1 orelse num > LargeInt.fromInt maxFieldNumber
+                     then raise Malformed "field number out of range" else ()
+            val fnum = LargeInt.toInt num
+            val wt   = LargeInt.toInt (tag mod 8)
           in
             case wt of
                 0 =>

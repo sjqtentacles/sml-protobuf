@@ -25,10 +25,13 @@ sig
 
   (* Decode a serialized message into its (field number, value) pairs, in the
      order they appear on the wire. Raises an exception on truncated or
-     malformed input. *)
+     malformed input, including a field number outside 1 .. 536870911 and a
+     varint that does not fit in 64 bits. *)
   val decode : string -> (int * wire) list
 
-  (* Serialize a list of (field number, value) pairs to the wire format. *)
+  (* Serialize a list of (field number, value) pairs to the wire format.
+     Raises `Domain` on a field number outside 1 .. 536870911 or a `Varint`
+     value outside -2^63 .. 2^64-1. *)
   val encode : (int * wire) list -> string
 
   (* ZigZag map signed integers to unsigned so that small-magnitude values
@@ -36,9 +39,12 @@ sig
   val zigzagEncode : LargeInt.int -> LargeInt.int
   val zigzagDecode : LargeInt.int -> LargeInt.int
 
-  (* Base-128 varint of a single value (LSB group first, MSB continuation bit). *)
+  (* Base-128 varint of a single value (LSB group first, MSB continuation bit).
+     Negative values encode as 64-bit two's complement. Raises `Domain` outside
+     -2^63 .. 2^64-1. *)
   val encodeVarint : LargeInt.int -> string
   (* Read one varint from the front of a string; SOME (value, bytesConsumed)
-     or NONE if the input is empty or the varint is truncated. *)
+     or NONE if the input is empty, the varint is truncated, or it does not fit
+     in 64 bits (at most 10 bytes, the 10th at most 0x01). *)
   val decodeVarint : string -> (LargeInt.int * int) option
 end

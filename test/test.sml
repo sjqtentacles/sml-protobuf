@@ -117,6 +117,61 @@ struct
       val () = checkString "re-encode known protoc bytes"
                  (knownBytes, encode (decode knownBytes))
       val () = check "decode empty message" (decode "" = [])
+
+      (* An unexpected exception counts as a failed check, not an aborted run. *)
+      fun holds name f = check name (f () handle _ => false)
+      fun raisesDomain name f =
+        check name ((ignore (f ()); false) handle Domain => true | _ => false)
+      val ff9 = List.tabulate (9, fn _ => 0xFF)
+      val maxVarint = bytes (ff9 @ [0x01])                 (* 2^64 - 1 *)
+
+      val () = section "varint 64-bit limits"
+      val () = check "2^64-1 in 10 bytes"
+                 (decodeVarint maxVarint = SOME (18446744073709551615, 10))
+      val () = check "10th byte 0x02 -> NONE" (decodeVarint (bytes (ff9 @ [0x02])) = NONE)
+      val () = check "10th byte continues -> NONE"
+                 (decodeVarint (bytes (ff9 @ [0x81, 0x00])) = NONE)
+      val () = check "non-minimal 10-byte zero accepted"
+                 (decodeVarint (bytes (List.tabulate (9, fn _ => 0x80) @ [0x00])) = SOME (0, 10))
+      val () = check "decode field at 2^64-1"
+                 (decode (bytes [0x08] ^ maxVarint) = [(1, Varint 18446744073709551615)])
+      val () = checkRaises "decode rejects an 11-byte varint"
+                 (fn () => decode (bytes ([0x08, 0xFF] @ ff9 @ [0x01])))
+      val () = checkRaises "decode rejects an 11-byte length"
+                 (fn () => decode (bytes ([0x0A] @ List.tabulate (10, fn _ => 0x80) @ [0x00])))
+      val () = checkString "encode 2^64-1" (maxVarint, encodeVarint 18446744073709551615)
+      val () = checkString "encode -1" (maxVarint, encodeVarint ~1)
+      val () = checkString "encode -2^63"
+                 (bytes (List.tabulate (9, fn _ => 0x80) @ [0x01]),
+                  encodeVarint ~9223372036854775808)
+      val () = raisesDomain "encode 2^64 raises Domain"
+                 (fn () => encodeVarint 18446744073709551616)
+      val () = raisesDomain "encode -2^63-1 raises Domain"
+                 (fn () => encodeVarint ~9223372036854775809)
+      val () = raisesDomain "encode field at 2^64 raises Domain"
+                 (fn () => encode [(1, Varint 18446744073709551616)])
+      val () = raisesDomain "encode field at -2^64 raises Domain"
+                 (fn () => encode [(1, Varint ~18446744073709551616)])
+
+      val () = section "field number range"
+      val big = bytes [0x80, 0x80, 0x80, 0x80, 0x08, 0x00]
+      val top = bytes [0xF8, 0xFF, 0xFF, 0xFF, 0x0F, 0x00]
+      val () = holds "encode field 2^28" (fn () => encode [(268435456, Varint 0)] = big)
+      val () = holds "decode field 2^28" (fn () => decode big = [(268435456, Varint 0)])
+      val () = holds "encode field 2^29-1" (fn () => encode [(536870911, Varint 0)] = top)
+      val () = holds "decode field 2^29-1" (fn () => decode top = [(536870911, Varint 0)])
+      val () = raisesDomain "encode field 2^29" (fn () => encode [(536870912, Varint 0)])
+      val () = raisesDomain "encode field 0" (fn () => encode [(0, Varint 0)])
+      val () = raisesDomain "encode field -1" (fn () => encode [(~1, Varint 0)])
+      val () = checkRaises "decode field 2^29"
+                 (fn () => decode (bytes [0x80, 0x80, 0x80, 0x80, 0x10, 0x00]))
+      val () = checkRaises "decode field 0 (zero padding)" (fn () => decode (bytes [0x00, 0x00]))
+      val () = checkRaises "decode zero padding after a valid field"
+                 (fn () => decode (bytes [0x08, 0x01, 0x00, 0x00]))
+
+      val () = section "long messages"
+      val many = List.tabulate (20000, fn i => (1 + i mod 20, Varint (LargeInt.fromInt i)))
+      val () = check "20000 fields roundtrip" (decode (encode many) = many)
     in
       ()
     end
