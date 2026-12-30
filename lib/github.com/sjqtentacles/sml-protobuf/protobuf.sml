@@ -145,8 +145,10 @@ struct
               | 2 =>
                   let
                     val (len, i2) = readVarintAt i1
+                    (* compared in LargeInt: a length can need 64 bits *)
+                    val () = if len > LargeInt.fromInt (n - i2)
+                             then raise Malformed "truncated field" else ()
                     val len = LargeInt.toInt len
-                    val () = need (i2, len)
                     val data = String.substring (s, i2, len)
                   in
                     loop (i2 + len) ((fnum, LenDelim data) :: acc)
